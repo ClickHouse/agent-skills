@@ -4,8 +4,11 @@ description: Use when a user wants to wire an OpenTelemetry collector into a Man
 license: Apache-2.0
 metadata:
   author: ClickHouse Inc
-  version: "0.6.0"
+  version: "0.7.0"
+  clickhousectl-version: "1.0.0"
 ---
+
+Last updated 2026-12-11 for clickhousectl 1.0.0. (update the CLI with `clickhousectl update`, update skills with `clickhousectl skills`)
 
 # Set up an OpenTelemetry collector for Managed ClickStack
 
@@ -160,19 +163,22 @@ your receiver is your own setup); it is generated only so the same file works if
 to the local collector. The `CLICKHOUSE_*` values are still used: they go into the exporter
 config you add to your collector in Step 6.
 
-**Every later step runs in a fresh shell, so `WORKDIR`, `ENV_FILE`, and any exported credentials do
+**Every later step runs in a fresh shell, so `WORKDIR`, `ENV_FILE`, and the working directory do
 not persist, and `WORKDIR`/`ENV_FILE` are not stored inside the env file, so sourcing it can't
 recover them.** Begin each subsequent step's shell with this **standard preamble**, which
-re-derives the paths from the deterministic default, loads the saved credentials (Step 3), and
-loads the config:
+re-derives the paths from the deterministic default, switches into `$WORKDIR` (so `clickhousectl`
+reuses the saved credentials and org pin across shells), and loads the config:
 
 ```bash
 WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"; ENV_FILE="$WORKDIR/collector.env"
-[ -f "$WORKDIR/creds.env" ] && . "$WORKDIR/creds.env"; set -a; . "$ENV_FILE"; set +a
+cd "$WORKDIR" && set -a && . "$ENV_FILE" && set +a
 ```
 
-If you chose a non-default `WORKDIR`, set it explicitly at the top of every step (the `${WORKDIR:-…}`
-default only covers the standard location). Later steps refer to this as "the standard preamble".
+Running `clickhousectl` from `$WORKDIR` keeps project-local credentials and organization pins
+together across fresh shells and avoids running from `$HOME` itself (which `cloud use` refuses).
+If you chose a non-default `WORKDIR`, set it explicitly at the top of every step (the
+`${WORKDIR:-…}` default only covers the standard location). Later steps refer to this as "the
+standard preamble".
 
 **Confirm with the user** that `SERVICE_REF` is correct. Tell them the working directory and that
 `collector.env` (mode `0600`) now holds the OTLP token and the SQL password. Do **not** print
@@ -185,7 +191,7 @@ the charset rules above.
 
 ---
 
-## Step 3: Authenticate `clickhousectl` (separate terminal by default)
+## Step 3: Authenticate `clickhousectl` and pin the organization
 
 Check `clickhousectl` is on `PATH`. Run this presence check **on its own**, not chained to the
 installer: the `|| curl … | sh` form drags a harmless check into a compound command that sandboxes
@@ -201,95 +207,133 @@ Only if that prints nothing, install it (the user may need to approve this expli
 curl -fsSL https://clickhouse.com/cli | sh
 ```
 
-Check authentication:
+Switch into `$WORKDIR` and check existing authentication and project pins before prompting the
+user:
 
 ```bash
-clickhousectl cloud auth status
+WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+cd "$WORKDIR" && clickhousectl cloud auth status && clickhousectl cloud use
 ```
 
-This skill needs **API key authentication**: OAuth is read-only and cannot create users or run
-write queries. If the `API key` row is not `Active`, the user must authenticate.
+`auth status` always exits `0` — inspect its output (`active`, `summary`, and `write_access`).
+This skill needs two things:
+
+1. **API key write access.** Browser OAuth (`cloud auth login`) is **read-only** and cannot bind
+   the Query API endpoint or run write DDL (`CREATE USER`, `GRANT`).
+2. **A pinned organization.** Cloud commands never auto-detect an organization, even when
+   credentials reach only one; without `--org` or a pin, they exit `2`.
+
+If `auth status` already shows verified API-key write access and `cloud use` shows the target
+organization pinned, skip ahead to the confirmation check below. Otherwise, authenticate using one
+of the two flows below from `$WORKDIR` (never `$HOME` itself, since `cloud use` refuses `$HOME` —
+`cd "$WORKDIR"` in every fresh shell so `.clickhouse/context.json` and `.clickhouse/credentials.json`
+are read and written inside `$WORKDIR`):
+
+### Option 1: Short-lived scoped key via `cloud access` (preferred for interactive agents)
+
+1. If `cloud auth status` shows no valid OAuth login, have the user sign in via browser:
+
+   ```bash
+   clickhousectl cloud auth login
+   ```
+
+2. List organizations, then pin the target organization from `$WORKDIR`:
+
+   ```bash
+   WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+   cd "$WORKDIR" && clickhousectl cloud org list
+   ```
+
+   ```bash
+   WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+   cd "$WORKDIR" && clickhousectl cloud use --org <org-id-or-name>
+   ```
+
+3. Inspect assignable roles, then request a short-lived browser-approved API key from `$WORKDIR`.
+   The granted role(s) need permissions to view services, view API keys, and manage Query API
+   endpoints (for example, the **Admin** role, or the narrowest role(s) from `cloud access roles`
+   covering those permissions):
+
+   ```bash
+   WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+   cd "$WORKDIR" && clickhousectl cloud access roles
+   ```
+
+   ```bash
+   WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+   cd "$WORKDIR" && clickhousectl cloud access request --purpose "Set up ClickStack OpenTelemetry collector"
+   # Or propose specific role(s) from `cloud access roles`:
+   # cd "$WORKDIR" && clickhousectl cloud access request --perms role:<role-uuid> --purpose "Set up ClickStack OpenTelemetry collector"
+   ```
+
+The user approves the request in their browser, and `clickhousectl` saves the key for `$WORKDIR`
+automatically without any secret ever touching chat or shell history. It remains active until expiry.
+
+### Option 2: Static API key (alternative)
 
 **Do not ask the user to paste their API key and secret into the chat.** Anything pasted into the
 conversation lives in the transcript and has to be rotated afterward. Instead, ask them to
-authenticate in a **separate terminal**, then tell you when they are done:
+authenticate in a **separate terminal in `$WORKDIR`**, then tell you when they are done:
 
-> I need a ClickHouse Cloud **Admin** API key to create the ingest user and verify the data.
-> Please don't paste it here. Instead:
+> I need a ClickHouse Cloud **Admin** API key to bind the Query API endpoint, create the ingest
+> user, and verify the data. Please don't paste it here. Instead:
 >
-> 1. In the [Cloud console](https://console.clickhouse.cloud), open **Organization → API keys
->    → New API key**, and give it the **Admin** role. (Developer-scoped keys can't provision the
->    per-service Query API endpoint that `cloud service query` uses.)
-> 2. In a **separate terminal**, run:
+> 1. In the [Cloud console](https://console.clickhouse.cloud), open **Settings (gear icon) →
+>    API Keys → Create API Key**, and give it the **Admin** role (needed to view API keys and bind
+>    the per-service Query API endpoint that `cloud clickhouse query` uses on first call).
+> 2. In a **separate terminal**, `cd` into `<WORKDIR>` (the same working directory) and run:
 >
 >    ```bash
->    clickhousectl cloud auth login --api-key <key-id> --api-secret <key-secret>
+>    clickhousectl cloud auth login --interactive
 >    ```
 >
-> 3. Tell me when that's done and I'll re-check the auth status.
+> 3. Tell me when that's done and I'll pin the organization and re-check the auth status.
 
-Poll until the API key row reports `Active`, then confirm with a real privileged call rather than
-trusting the status table alone. Use a **ref-agnostic** call here: `SERVICE_REF` may be a name, and
-`cloud service get` only accepts a UUID, so confirming with `get` would fail on a name for reasons
-unrelated to auth. `cloud service list` needs no ref and proves the API key works:
+Then list organizations and pin the target organization from `$WORKDIR`:
 
 ```bash
-clickhousectl cloud auth status
-clickhousectl cloud service list --json | jq -r '.[].name'
+WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+cd "$WORKDIR" && clickhousectl cloud org list
 ```
-
-If the list returns your services, you are authenticated; continue. The actual name-or-UUID
-resolution of `SERVICE_REF` happens in Step 4.
-
-**Expect to need the env-var credentials (common, not an edge case).** Many `clickhousectl` builds
-save the credentials file but a freshly spawned shell (such as the one your tool calls run in)
-doesn't read it, so `auth status` shows `Active` yet the very next `clickhousectl` call reports
-`No credentials found`. Rather than treat this as a rare fallback, write a small **sourceable
-creds file** once, then load it in every later shell. This keeps each subsequent shell to a single
-`.` line instead of two `jq` re-derivations, and keeps the secret out of the chat:
 
 ```bash
-# Write a private, sourceable creds file next to collector.env.
-( umask 177
-  { echo "export CLICKHOUSE_CLOUD_API_KEY=$(jq -r .api_key    "$HOME/.clickhouse/credentials.json")"
-    echo "export CLICKHOUSE_CLOUD_API_SECRET=$(jq -r .api_secret "$HOME/.clickhouse/credentials.json")"
-  } > "$WORKDIR/creds.env"
-)
-chmod 600 "$WORKDIR/creds.env"
+WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+cd "$WORKDIR" && clickhousectl cloud use --org <org-id-or-name>
 ```
 
-**From now on, open every shell that calls `clickhousectl` with both loads**, because env vars do
-not persist across shells:
+(If the user already exports `CLICKHOUSE_CLOUD_API_KEY` and `CLICKHOUSE_CLOUD_API_SECRET` in their
+environment, `clickhousectl` picks them up automatically — just pin the organization from `$WORKDIR`
+with `cloud use --org`.)
+
+### Confirm auth and org pin
+
+From `$WORKDIR`, check auth status and confirm with a real service list call:
 
 ```bash
-. "$WORKDIR/creds.env"; set -a; . "$ENV_FILE"; set +a
+WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+cd "$WORKDIR" && clickhousectl cloud auth status && \
+  clickhousectl cloud clickhouse list --json | jq -r '.[].name'
 ```
 
-Re-run the `service list` check above with the creds loaded; it should now succeed. Do not continue
-until a real call works. (If `clickhousectl auth status` already shows `API key … Active` and calls
-succeed without `creds.env`, you can skip this; but most agent shells need it.)
+If the list returns your services, you are authenticated and pinned to the right organization;
+continue. Every subsequent fresh shell that starts with the standard preamble (`cd "$WORKDIR"`)
+automatically reuses the saved credentials and org pin. The actual resolution of `SERVICE_REF`
+happens in Step 4.
 
 ---
 
 ## Step 4: Resolve the service and capture the HTTPS endpoint
 
-Run the standard preamble (Step 2) so the paths, credentials, and config are all loaded in this
-shell, then resolve the service. If `SERVICE_REF` is a UUID, use it directly; otherwise look it up
-by name:
+Run the standard preamble (Step 2) so the working directory, paths, and config are loaded in this
+shell, then resolve the service. `cloud clickhouse get --clickhouse` accepts either a service UUID
+or an exact service name (keep the double quotes: service names can contain spaces or apostrophes,
+e.g. `"Alex's test"`):
 
 ```bash
 WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"; ENV_FILE="$WORKDIR/collector.env"
-[ -f "$WORKDIR/creds.env" ] && . "$WORKDIR/creds.env"; set -a; . "$ENV_FILE"; set +a
-```
+cd "$WORKDIR" && set -a && . "$ENV_FILE" && set +a
 
-```bash
-# UUID form
-clickhousectl cloud service get "$SERVICE_REF" --json > "$WORKDIR/svc.json"
-
-# Name form (note the double quotes: service names can contain spaces or apostrophes,
-# e.g. "Alex's test")
-clickhousectl cloud service list --json \
-  | jq --arg n "$SERVICE_REF" '.[] | select(.name==$n)' > "$WORKDIR/svc.json"
+clickhousectl cloud clickhouse get --clickhouse "$SERVICE_REF" --json > "$WORKDIR/svc.json"
 ```
 
 Extract the values you need, coercing the port to an integer. The port serializes as a float
@@ -310,25 +354,29 @@ grep -q '^CLICKHOUSE_ENDPOINT=' "$ENV_FILE" || echo "CLICKHOUSE_ENDPOINT=$CLICKH
 printf 'service=%q state=%s endpoint=%s\n' "$SERVICE_NAME" "$STATE" "$CLICKHOUSE_ENDPOINT"
 ```
 
-`STATE` must be `running`. If it is `stopped` or `starting`, ask the user to start the service (or
-wait), and do not proceed. ClickHouse Cloud services **idle-suspend**, so even a "running" service
-can be asleep; the next query both checks reachability and wakes it:
+`STATE` must be `running` (or `idle`, which wakes automatically on query). If it is `stopped`,
+confirm with the user and either start it with
+`clickhousectl cloud clickhouse start --clickhouse "$SERVICE_ID" --wait` or ask them to start it in
+the console; if it is `starting`, wait until it is ready before proceeding. ClickHouse Cloud
+services **idle-suspend**, so even a "running" service can be asleep; the next query both checks
+reachability and wakes it:
 
 ```bash
-clickhousectl cloud service query --id "$SERVICE_ID" --query "SELECT version()"
+clickhousectl cloud clickhouse query --clickhouse "$SERVICE_ID" --query "SELECT version()"
 ```
 
-A successful response confirms the service is awake and that the per-service Query API key is
-provisioned. On the first call `clickhousectl` prints `Provisioning Query API endpoint + key for
-service '<name>'...`, which is expected.
+A successful response confirms the service is awake and that the Query API endpoint accepts the
+active API key. On first use with an API key, `clickhousectl` binds the active API key to the
+service's Query API endpoint (`Binding the authenticated API key to the Query API endpoint for
+service '<name>'...`), creating no new key — this is expected.
 
 ---
 
 ## Step 5: Create the `hyperdx_ingest` SQL user and grant it `otel.*`
 
 This step is the same on both paths: the collector (new or existing) authenticates to ClickHouse
-as `hyperdx_ingest`. Open the shell with the combined load so `$CLICKHOUSE_PASSWORD` (and
-credentials) are set.
+as `hyperdx_ingest`. Run the standard preamble (Step 2) so `$WORKDIR`, `$SERVICE_ID`, and
+`$CLICKHOUSE_PASSWORD` are set.
 
 > **Expect an approval prompt here.** The `CREATE USER` / `GRANT` statements below are DDL against
 > a Cloud service, so some agent sandboxes flag them as "modifying shared production
@@ -348,7 +396,7 @@ so even an echoed error cannot leak the password:
 
 ```bash
 WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"; ENV_FILE="$WORKDIR/collector.env"
-[ -f "$WORKDIR/creds.env" ] && . "$WORKDIR/creds.env"; set -a; . "$ENV_FILE"; set +a
+cd "$WORKDIR" && set -a && . "$ENV_FILE" && set +a
 
 # SHA-256 of the password. openssl is already a dependency; this is portable (macOS + Linux).
 # Only this hash ever reaches SQL, output, or `ps`; the plaintext stays in the env file.
@@ -356,10 +404,10 @@ PW_HASH=$(printf %s "$CLICKHOUSE_PASSWORD" | openssl dgst -sha256 | awk '{print 
 
 # Send statements ONE AT A TIME: the Query API runs over HTTP and rejects multi-statement input
 # ("Multi-statements are not allowed"), so a single ; -separated batch fails.
-clickhousectl cloud service query --id "$SERVICE_ID" --query \
+clickhousectl cloud clickhouse query --clickhouse "$SERVICE_ID" --query \
   "CREATE USER IF NOT EXISTS hyperdx_ingest IDENTIFIED WITH sha256_hash BY '$PW_HASH'"
 # Re-run safe: force the password to this run's value if the user already existed.
-clickhousectl cloud service query --id "$SERVICE_ID" --query \
+clickhousectl cloud clickhouse query --clickhouse "$SERVICE_ID" --query \
   "ALTER USER hyperdx_ingest IDENTIFIED WITH sha256_hash BY '$PW_HASH'"
 ```
 
@@ -368,7 +416,7 @@ current image the schema migrations and their version table also live in `otel`,
 sufficient (this statement carries no secret):
 
 ```bash
-clickhousectl cloud service query --id "$SERVICE_ID" --query \
+clickhousectl cloud clickhouse query --clickhouse "$SERVICE_ID" --query \
   "GRANT SELECT, INSERT, CREATE DATABASE, CREATE TABLE, CREATE VIEW ON otel.* TO hyperdx_ingest"
 ```
 
@@ -378,14 +426,14 @@ clickhousectl cloud service query --id "$SERVICE_ID" --query \
 > (Step 6), add this and restart the container:
 >
 > ```bash
-> clickhousectl cloud service query --id "$SERVICE_ID" --query \
+> clickhousectl cloud clickhouse query --clickhouse "$SERVICE_ID" --query \
 >   "GRANT SELECT, INSERT, CREATE TABLE ON default.* TO hyperdx_ingest"
 > ```
 
 Verify:
 
 ```bash
-clickhousectl cloud service query --id "$SERVICE_ID" --query "SHOW GRANTS FOR hyperdx_ingest"
+clickhousectl cloud clickhouse query --clickhouse "$SERVICE_ID" --query "SHOW GRANTS FOR hyperdx_ingest"
 ```
 
 You should see `GRANT SELECT, INSERT, CREATE DATABASE, CREATE TABLE, CREATE VIEW ON otel.* TO
@@ -404,7 +452,7 @@ Make sure Docker is running (new-collector path only):
 
 ```bash
 WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"; ENV_FILE="$WORKDIR/collector.env"
-[ -f "$WORKDIR/creds.env" ] && . "$WORKDIR/creds.env"; set -a; . "$ENV_FILE"; set +a
+cd "$WORKDIR" && set -a && . "$ENV_FILE" && set +a
 docker info > /dev/null
 ```
 
@@ -634,7 +682,7 @@ value to be a quoted string: `key="value"`.
 
 ```bash
 WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"; ENV_FILE="$WORKDIR/collector.env"
-[ -f "$WORKDIR/creds.env" ] && . "$WORKDIR/creds.env"; set -a; . "$ENV_FILE"; set +a
+cd "$WORKDIR" && set -a && . "$ENV_FILE" && set +a
 
 TG_IMAGE=ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:latest
 NET=clickstack-net
@@ -715,7 +763,7 @@ with `--otlp-endpoint clickstack-otel-collector:4318` to exercise the HTTP path 
 Wait ~15 seconds for the collector to flush its batch, then confirm the tables exist:
 
 ```bash
-clickhousectl cloud service query --id "$SERVICE_ID" --query \
+clickhousectl cloud clickhouse query --clickhouse "$SERVICE_ID" --query \
   "SELECT name FROM system.tables WHERE database='otel' ORDER BY name"
 ```
 
@@ -723,7 +771,7 @@ Then confirm rows are landing. Count by `parts.rows`, which is signal-agnostic a
 hard-coding per-signal column names:
 
 ```bash
-clickhousectl cloud service query --id "$SERVICE_ID" --query \
+clickhousectl cloud clickhouse query --clickhouse "$SERVICE_ID" --query \
   "SELECT table, sum(rows) AS rows
    FROM system.parts
    WHERE database='otel' AND active
@@ -760,7 +808,9 @@ the ClickHouse service has idle-suspended in the meantime.
 shows no sources. Run a real query and require it to succeed:
 
 ```bash
-clickhousectl cloud service query --id "$SERVICE_ID" --query "SELECT 1"
+WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"; ENV_FILE="$WORKDIR/collector.env"
+cd "$WORKDIR" && set -a && . "$ENV_FILE" && set +a
+clickhousectl cloud clickhouse query --clickhouse "$SERVICE_ID" --query "SELECT 1"
 ```
 
 If this returns `1`, the service is awake; continue immediately to the console steps below while it
@@ -844,11 +894,12 @@ Then tell the user, in your own words, that:
 docker rm -f clickstack-otel-collector
 docker network rm clickstack-net 2>/dev/null || true
 
-# Either deployment, remove the ingest user:
-clickhousectl cloud service query --id "$SERVICE_ID" --query "DROP USER IF EXISTS hyperdx_ingest"
+# Either deployment, remove the ingest user (from $WORKDIR with $SERVICE_ID loaded):
+clickhousectl cloud clickhouse query --clickhouse "$SERVICE_ID" --query "DROP USER IF EXISTS hyperdx_ingest"
 
 # Optionally remove the local files once they are no longer needed:
 # rm -f "$WORKDIR/collector.env" "$WORKDIR/svc.json" "$WORKDIR/docker-compose.yaml"
+# rm -rf "$WORKDIR/.clickhouse"
 ```
 
 Do **not** drop the `otel` database: it contains telemetry the user may want to retain.
