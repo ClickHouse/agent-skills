@@ -26,6 +26,7 @@ This creates a standard folder structure (it also creates `postgres/` for the `i
 
 ```
 clickhouse/
+  config.d/               # Custom server XML/YAML overrides
   tables/                 # CREATE TABLE statements
   materialized_views/     # Materialized view definitions
   queries/                # Saved queries

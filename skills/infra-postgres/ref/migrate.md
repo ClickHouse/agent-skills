@@ -30,7 +30,7 @@ Follow [cloud.md](cloud.md) Steps 1–3 to authenticate and create a service, wi
 - `--pg-version` must be the **same or newer** major version than the source.
 - Pick the region closest to the source to keep dump/restore time down.
 
-`create` returns the password and connection string **once** — write the connection string to `.env` immediately as `TARGET_URL`. It connects as `postgres` to the `postgres` database with `sslmode=require`. Wait until `cloud postgres get <id>` reports `state=running`.
+`create` returns the password and connection string **once** — write the connection string to `.env` immediately as `TARGET_URL`. It connects as `postgres` to the `postgres` database with `sslmode=require`. Pass `--wait` on `create` (or wait until `cloud postgres get --postgres <id-or-name>` reports `state=running`).
 
 Check that every extension from Step 1 is available on the target:
 
