@@ -1,6 +1,6 @@
 # ClickHouse Cloud
 
-Deploy to ClickHouse Cloud with `clickhousectl`. Run `clickhousectl <command> --help` for additional flags.
+Deploy to ClickHouse Cloud with `clickhousectl`.
 
 ## 1. Authenticate & pin an organization
 
@@ -57,7 +57,7 @@ clickhousectl cloud clickhouse create --name <service-name> --dotenv .env.admin 
 
 ## 3. Migrate schemas & verify
 
-Apply each SQL file one statement per call (tables before materialized views; see `--help` for `--database` and `--format`):
+Apply each SQL file one statement per call (tables before materialized views):
 
 ```bash
 clickhousectl cloud clickhouse query --clickhouse <service-name> \

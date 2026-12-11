@@ -1,6 +1,6 @@
 # ClickHouse Cloud Postgres
 
-Managed Postgres in ClickHouse Cloud via `clickhousectl cloud postgres`. Run `clickhousectl <command> --help` for full flags.
+Managed Postgres in ClickHouse Cloud via `clickhousectl cloud postgres`.
 
 ## Step 1: Authenticate & pin org
 
@@ -44,7 +44,7 @@ clickhousectl cloud postgres create \
   --wait
 ```
 
-Run `clickhousectl cloud postgres create --help` for `--provider`, `--ha-type`, `--standby-count`, `--ip-allow`, `--block-public-access`, etc. **Omitting `--ip-allow` allows all addresses on ports 5432 and 6432** — pass `--ip-allow` rules for production.
+**Omitting `--ip-allow` allows all addresses on ports 5432 and 6432** — pass `--ip-allow` rules for production.
 
 **`create` returns `password` and `connectionString` only once** — save them to `.env` immediately (gitignore it). `get` never returns credentials (`reset-password` is the only recovery).
 
@@ -69,8 +69,6 @@ psql "host=<host> port=5432 dbname=postgres user=<username> sslmode=verify-full 
 - Read-only SQL without `psql` (OAuth only): `clickhousectl cloud postgres query --postgres <id-or-name> --query "SELECT ..."`
 
 ## Day-2 operations
-
-Run `clickhousectl cloud postgres <cmd> --help` for full flags.
 
 | Task | Command |
 |------|---------|

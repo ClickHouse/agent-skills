@@ -28,7 +28,7 @@ Defaults: name `default`, Postgres 18, port `5432`, user `postgres`, database `p
 }
 ```
 
-Run `clickhousectl local postgres start --help` for options (`<name>`, `--version`, `--port`, `--user`, `--password`, `--database`, `-e`). Starting a stopped instance resumes it with its stored settings and data.
+Starting a stopped instance resumes it with its stored settings and data.
 
 ## Step 3: Run SQL
 
@@ -62,7 +62,7 @@ clickhousectl local postgres stop-all
 clickhousectl local postgres remove <name>   # stopped instances only; deletes data
 ```
 
-`stop` preserves data for a later `start`; `remove` is irreversible — confirm with the user before removing an instance with data they care about. Run `clickhousectl local postgres <cmd> --help` for extra flags (e.g. `-v <version>`).
+`stop` preserves data for a later `start`; `remove` is irreversible — confirm with the user before removing an instance with data they care about.
 
 ## Going to production
 

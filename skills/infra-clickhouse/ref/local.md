@@ -1,7 +1,5 @@
 # Local ClickHouse for development
 
-Run `clickhousectl <command> --help` for additional flags.
-
 ## 1. Install ClickHouse
 
 ```bash
@@ -62,7 +60,7 @@ From the project root:
 clickhousectl local clickhouse dotenv <name>
 ```
 
-Writes `CLICKHOUSE_HOST`, `CLICKHOUSE_PORT`, and `CLICKHOUSE_HTTP_PORT` to `.env` (use `--help` for `--local`, `--user`, `--password`, `--database`). Ensure `.env` is gitignored, then read those variables from the app.
+Writes `CLICKHOUSE_HOST`, `CLICKHOUSE_PORT`, and `CLICKHOUSE_HTTP_PORT` to `.env`. Ensure `.env` is gitignored, then read those variables from the app.
 
 ## 6. Lifecycle & production
 
