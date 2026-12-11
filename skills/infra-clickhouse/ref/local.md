@@ -6,7 +6,7 @@
 clickhousectl local use latest
 ```
 
-Installs the latest ClickHouse, sets it as the default for `clickhousectl local`, and puts `clickhouse` on `PATH` (also accepts `lts` or a specific version like `26.4`).
+Installs the latest ClickHouse, sets it as the default for `clickhousectl local`, and puts `clickhouse` on `PATH`.
 
 ## 2. Initialize the project (optional)
 
