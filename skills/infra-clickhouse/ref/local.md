@@ -25,7 +25,7 @@ clickhousectl local clickhouse start <name>
 clickhousectl local status
 ```
 
-Starts a ClickHouse server in the background (`<name>` is optional; defaults to `default`). `local status` shows running instances and their exposed ports.
+Starts a ClickHouse server in the background. `local status` shows running instances and their exposed ports.
 
 ## 4. Create schema, seed, and verify
 
