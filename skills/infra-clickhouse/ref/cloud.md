@@ -52,7 +52,6 @@ Verify identity and org access with `clickhousectl cloud auth whoami` if needed.
 clickhousectl cloud clickhouse create --name <service-name> --dotenv .env.admin --wait
 ```
 
-- Run `clickhousectl cloud clickhouse create --help` for `--provider`, `--region`, `--ip-allow`, and `--deletion-protection`. Omitting `--ip-allow` opens `0.0.0.0/0`.
 - `--dotenv .env.admin` saves the one-time `default` password and connection settings to `.env.admin`. Gitignore `.env.admin`; if lost, recover with `clickhousectl cloud clickhouse reset-password --clickhouse <id-or-name>`.
 - Optionally pin the service with `clickhousectl cloud use --clickhouse <service-name>`, or pass `--clickhouse <service-name>` on each command (destructive commands always require `--clickhouse` explicitly).
 
