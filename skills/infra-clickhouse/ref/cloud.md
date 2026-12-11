@@ -38,7 +38,7 @@ If the user does not have a ClickHouse Cloud account yet, have them sign up at h
      --purpose "Create and configure ClickHouse Cloud service"
    ```
 
-   Omit `--perms` to let the user pick roles in the browser. The granted role needs permissions to manage services, view API keys, and manage Query API endpoints (e.g. **Admin**). Have the user approve via the browser URL printed to stderr; once approved, the key is active for writes. If it expires later, repeat `cloud access request`.
+   Access requests must be approved by the user in the browser, giving the agent a safe way to ask for write permission. Once approved, the key is active for writes; repeat `cloud access request` if it expires.
 
 ### Static API key alternative (headless/CI or console key)
 

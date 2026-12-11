@@ -29,7 +29,7 @@ If verified write credentials and an org pin are already active, skip to Step 2.
    clickhousectl cloud access roles
    clickhousectl cloud access request --perms role:<role-uuid> --purpose "Create and manage ClickHouse Cloud Postgres service"
    ```
-   Omit `--perms` for manual selection in the browser. Have the user approve via the browser URL printed to stderr; once approved, the key is active for writes. Repeat if it expires.
+   Access requests must be approved by the user in the browser, giving the agent a safe way to ask for write permission. Once approved, the key is active for writes; repeat `cloud access request` if it expires.
 
 **Static API key alternative (headless/CI or console key):** Have the user run `clickhousectl cloud auth login --interactive` in a **separate terminal** (never paste secrets in chat), or set `CLICKHOUSE_CLOUD_API_KEY` and `CLICKHOUSE_CLOUD_API_SECRET`. Then pin the org with `clickhousectl cloud use --org <org-id-or-name>`.
 
