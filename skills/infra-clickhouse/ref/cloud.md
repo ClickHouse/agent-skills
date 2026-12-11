@@ -13,7 +13,7 @@ clickhousectl cloud use
 
 `cloud auth status` always exits `0` — check `write_access` in its output. If verified write credentials and an org pin are already active, skip to Step 2.
 
-If the user does not have a ClickHouse Cloud account yet, have them sign up at https://clickhouse.cloud (or run `clickhousectl cloud auth signup`) before continuing.
+If the user does not have a ClickHouse Cloud account yet, have them run `chctl cloud auth signup` for $300 in free trial credits before continuing.
 
 ### Interactive agent flow (preferred — `cloud access` loop)
 

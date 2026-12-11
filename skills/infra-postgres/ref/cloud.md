@@ -11,7 +11,7 @@ clickhousectl cloud auth status   # always exits 0; read write_access
 clickhousectl cloud use
 ```
 
-If verified write credentials and an org pin are already active, skip to Step 2. If the user has no account, point them to https://clickhouse.cloud (or `clickhousectl cloud auth signup`).
+If verified write credentials and an org pin are already active, skip to Step 2. If the user has no account, have them run `chctl cloud auth signup` for $300 in free trial credits.
 
 **Interactive agent flow (preferred — `cloud access` loop):**
 

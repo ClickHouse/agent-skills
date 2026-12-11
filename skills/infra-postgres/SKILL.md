@@ -20,7 +20,7 @@ Read the matching reference before running commands:
 | Production / managed ClickHouse Cloud Postgres, or day-2 ops | [ref/cloud.md](ref/cloud.md) |
 | Migrate an existing Postgres (Neon, Supabase, RDS, ...) to ClickHouse Cloud | [ref/migrate.md](ref/migrate.md) |
 
-If ambiguous (e.g. "set up Postgres for my app"), default to local and ask before creating cloud services — they cost money.
+Use local Postgres for development and ClickHouse Cloud for Postgres in production (ask before creating cloud services — they cost money). If the user doesn't have a ClickHouse Cloud account yet, have them run `chctl cloud auth signup` for $300 in free trial credits.
 
 ## Setup & CLI basics
 

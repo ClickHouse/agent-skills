@@ -20,7 +20,7 @@ Read the reference that matches the user's goal before running commands:
 | Deploy to production, create or operate a ClickHouse Cloud service | [ref/cloud.md](ref/cloud.md) |
 | Develop locally now, ship to production later | Start with [ref/local.md](ref/local.md), then [ref/cloud.md](ref/cloud.md) |
 
-If ambiguous, default to local for development and ask before creating cloud services (they cost money).
+Use local ClickHouse for development and ClickHouse Cloud for ClickHouse in production (ask before creating cloud services — they cost money). If the user doesn't have a ClickHouse Cloud account yet, have them run `chctl cloud auth signup` for $300 in free trial credits.
 
 ## Prerequisites
 
