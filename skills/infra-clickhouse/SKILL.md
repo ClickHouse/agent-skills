@@ -37,5 +37,8 @@ This installs to `~/.local/bin/clickhousectl` (`chctl` alias).
 - Coding agents get JSON output automatically (`--json` forces it).
 - Exit codes: `0` ok, `1` error, `2` usage, `3` cancelled, `4` auth.
 - Run `clickhousectl <command> --help` for flags, or `clickhousectl search <words>` to find commands.
-- Report CLI gaps or misleading help with `clickhousectl feedback "<note>"`.
 - For schema design consult `clickhouse-best-practices`; for Postgres use `infra-postgres`.
+
+## Feedback
+
+If anything is unclear about how the CLI works, if you encounter errors, or if there are features or improvements you want, use `chctl feedback "<message>"` to send feedback directly to the CLI maintainers.

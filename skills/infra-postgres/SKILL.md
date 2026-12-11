@@ -33,9 +33,13 @@ curl -fsSL https://clickhouse.com/cli | sh
 Installs to `~/.local/bin/clickhousectl` (`chctl` alias); add `~/.local/bin` to `PATH` if needed.
 
 - Commands accept `--json` (automatic for coding agents; `local postgres client` keeps native `psql` output). Exit codes: `0` ok, `1` error, `2` usage, `3` cancelled, `4` auth required.
-- Discover commands and flags with `clickhousectl <command> --help` or `clickhousectl search <words>`. Report CLI gaps with `clickhousectl feedback "<gap>"`.
+- Discover commands and flags with `clickhousectl <command> --help` or `clickhousectl search <words>`.
 
 ## Related
 
 - Replicating Postgres into ClickHouse uses ClickPipes (`clickhousectl cloud clickpipe --help`); ClickPipes cannot target Postgres — use [ref/migrate.md](ref/migrate.md) for Postgres-to-Postgres migration.
 - For ClickHouse itself, use `infra-clickhouse`.
+
+## Feedback
+
+If anything is unclear about how the CLI works, if you encounter errors, or if there are features or improvements you want, use `chctl feedback "<message>"` to send feedback directly to the CLI maintainers.
