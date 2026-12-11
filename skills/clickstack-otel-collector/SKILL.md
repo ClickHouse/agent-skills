@@ -211,9 +211,8 @@ Switch into `$WORKDIR` and check existing authentication and project pins before
 user:
 
 ```bash
-WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"; cd "$WORKDIR"
-clickhousectl cloud auth status
-clickhousectl cloud use
+WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+cd "$WORKDIR" && clickhousectl cloud auth status && clickhousectl cloud use
 ```
 
 `auth status` always exits `0` — inspect its output (`active`, `summary`, and `write_access`).
@@ -226,7 +225,9 @@ This skill needs two things:
 
 If `auth status` already shows verified API-key write access and `cloud use` shows the target
 organization pinned, skip ahead to the confirmation check below. Otherwise, authenticate using one
-of the two flows below from `$WORKDIR` (never `$HOME` itself, since `cloud use` refuses `$HOME`):
+of the two flows below from `$WORKDIR` (never `$HOME` itself, since `cloud use` refuses `$HOME` —
+`cd "$WORKDIR"` in every fresh shell so `.clickhouse/context.json` and `.clickhouse/credentials.json`
+are read and written inside `$WORKDIR`):
 
 ### Option 1: Short-lived scoped key via `cloud access` (preferred for interactive agents)
 
@@ -236,23 +237,33 @@ of the two flows below from `$WORKDIR` (never `$HOME` itself, since `cloud use` 
    clickhousectl cloud auth login
    ```
 
-2. List organizations and pin the target organization from `$WORKDIR`:
+2. List organizations, then pin the target organization from `$WORKDIR`:
 
    ```bash
-   clickhousectl cloud org list
-   clickhousectl cloud use --org <org-id-or-name>
+   WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+   cd "$WORKDIR" && clickhousectl cloud org list
    ```
 
-3. Inspect assignable roles, then request a short-lived browser-approved API key. The granted
-   role(s) need permissions to view services, view API keys, and manage Query API endpoints (for
-   example, the **Admin** role, or the narrowest role(s) from `cloud access roles` covering those
-   permissions):
+   ```bash
+   WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+   cd "$WORKDIR" && clickhousectl cloud use --org <org-id-or-name>
+   ```
+
+3. Inspect assignable roles, then request a short-lived browser-approved API key from `$WORKDIR`.
+   The granted role(s) need permissions to view services, view API keys, and manage Query API
+   endpoints (for example, the **Admin** role, or the narrowest role(s) from `cloud access roles`
+   covering those permissions):
 
    ```bash
-   clickhousectl cloud access roles
-   clickhousectl cloud access request --purpose "Set up ClickStack OpenTelemetry collector"
+   WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+   cd "$WORKDIR" && clickhousectl cloud access roles
+   ```
+
+   ```bash
+   WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+   cd "$WORKDIR" && clickhousectl cloud access request --purpose "Set up ClickStack OpenTelemetry collector"
    # Or propose specific role(s) from `cloud access roles`:
-   clickhousectl cloud access request --perms role:<role-uuid> --purpose "Set up ClickStack OpenTelemetry collector"
+   # cd "$WORKDIR" && clickhousectl cloud access request --perms role:<role-uuid> --purpose "Set up ClickStack OpenTelemetry collector"
    ```
 
 The user approves the request in their browser, and `clickhousectl` saves the key for `$WORKDIR`
@@ -281,21 +292,27 @@ authenticate in a **separate terminal in `$WORKDIR`**, then tell you when they a
 Then list organizations and pin the target organization from `$WORKDIR`:
 
 ```bash
-clickhousectl cloud org list
-clickhousectl cloud use --org <org-id-or-name>
+WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+cd "$WORKDIR" && clickhousectl cloud org list
+```
+
+```bash
+WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+cd "$WORKDIR" && clickhousectl cloud use --org <org-id-or-name>
 ```
 
 (If the user already exports `CLICKHOUSE_CLOUD_API_KEY` and `CLICKHOUSE_CLOUD_API_SECRET` in their
-environment, `clickhousectl` picks them up automatically — just pin the organization with
-`cloud use --org`.)
+environment, `clickhousectl` picks them up automatically — just pin the organization from `$WORKDIR`
+with `cloud use --org`.)
 
 ### Confirm auth and org pin
 
-Check auth status and confirm with a real service list call:
+From `$WORKDIR`, check auth status and confirm with a real service list call:
 
 ```bash
-clickhousectl cloud auth status
-clickhousectl cloud clickhouse list --json | jq -r '.[].name'
+WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"
+cd "$WORKDIR" && clickhousectl cloud auth status && \
+  clickhousectl cloud clickhouse list --json | jq -r '.[].name'
 ```
 
 If the list returns your services, you are authenticated and pinned to the right organization;
@@ -788,10 +805,11 @@ UI requires a one-time onboarding step that auto-detects the data sources, and t
 the ClickHouse service has idle-suspended in the meantime.
 
 **First, confirm the service is awake.** Do not skip this; it is the most common reason onboarding
-shows no sources. Run a real query (with the standard preamble if in a fresh shell) and require it
-to succeed:
+shows no sources. Run a real query and require it to succeed:
 
 ```bash
+WORKDIR="${WORKDIR:-$HOME/clickstack-otel-collector}"; ENV_FILE="$WORKDIR/collector.env"
+cd "$WORKDIR" && set -a && . "$ENV_FILE" && set +a
 clickhousectl cloud clickhouse query --clickhouse "$SERVICE_ID" --query "SELECT 1"
 ```
 
