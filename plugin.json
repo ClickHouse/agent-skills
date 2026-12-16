@@ -1,0 +1,12 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "clickhouse",
+  "displayName": "ClickHouse",
+  "version": "1.0.0",
+  "description": "Design ClickHouse schemas, optimize SQL, troubleshoot Node.js clients, analyze data with chDB, and configure ClickHouse Cloud and ClickStack.",
+  "logo": "assets/clickhouse.svg",
+  "author": {"name": "ClickHouse Inc", "url": "https://clickhouse.com"},
+  "homepage": "https://clickhouse.com",
+  "repository": "https://github.com/ClickHouse/agent-skills",
+  "license": "Apache-2.0"
+}
