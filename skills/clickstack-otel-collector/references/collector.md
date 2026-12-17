@@ -193,8 +193,8 @@ Notes for this path:
 - Authentication on the OTLP receivers is your existing setup. The `OTLP_AUTH_TOKEN` generated in
   Step 2 is not used here unless you wire it into your own auth (for example `bearertokenauth`).
 - After reloading, skip the health check below (that is specific to the local container) and go
-  straight to **Step 7** to send a verification burst (point the generator at your own collector's
-  OTLP endpoint).
+  straight to **[Step 7](verification.md)** to send a verification burst (point the generator at
+  your own collector's OTLP endpoint).
 
 ### Step 6d: Confirm the local collector is healthy (new-collector path)
 

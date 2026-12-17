@@ -6,6 +6,21 @@ You can use these skills with open-source ClickHouse and managed ClickHouse Clou
 
 ## Installation
 
+### npx
+
+```bash
+npx skills add clickhouse/agent-skills
+```
+The CLI auto-detects installed agents and prompts you to select where to install.
+
+### clickhousectl
+
+Use the ClickHouse CLI [`clickhousectl`](https://github.com/ClickHouse/clickhousectl) to install the agent skills:
+
+```bash
+clickhousectl skills
+```
+
 ### Google Antigravity
 
 Install all ClickHouse skills with the [Antigravity CLI](https://antigravity.google/download/):
@@ -26,21 +41,6 @@ agy plugin install ./clickhouse-antigravity
 
 Try asking “What ordering key should I use for a ClickHouse events table filtered by tenant and time?”
 The plugin provides skills only. It does not configure database access or install an MCP server.
-
-### npx
-
-```bash
-npx skills add clickhouse/agent-skills
-```
-The CLI auto-detects installed agents and prompts you to select where to install.
-
-### clickhousectl
-
-Use the ClickHouse CLI [`clickhousectl`](https://github.com/ClickHouse/clickhousectl) to install the agent skills:
-
-```bash
-clickhousectl skills
-```
 
 ## What is this?
 
@@ -192,6 +192,7 @@ Skills are **agent-agnostic**—the same skill works across all supported AI cod
 | [Goose](https://github.com/block/goose) | `.goose/skills/` |
 | [Roo Code](https://roo.ai) | `.roo/skills/` |
 | [OpenHands](https://github.com/All-Hands-AI/OpenHands) | `.openhands/skills/` |
+| [Google Antigravity](https://antigravity.google) | Installed as a plugin with `agy plugin install` (see [Installation](#google-antigravity)) |
 
 And 13 more including Amp, Kiro CLI, Trae, Zencoder, and others.
 
