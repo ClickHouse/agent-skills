@@ -21,6 +21,27 @@ Use the ClickHouse CLI [`clickhousectl`](https://github.com/ClickHouse/clickhous
 clickhousectl skills
 ```
 
+### Google Antigravity
+
+Install all ClickHouse skills with the [Antigravity CLI](https://antigravity.google/download/):
+
+```bash
+agy plugin install https://github.com/ClickHouse/agent-skills
+agy plugin list
+```
+
+To install a specific release, download `clickhouse-antigravity.zip` from
+[GitHub Releases](https://github.com/ClickHouse/agent-skills/releases), then run:
+
+```bash
+agy plugin validate --strict clickhouse-antigravity.zip
+unzip clickhouse-antigravity.zip -d clickhouse-antigravity
+agy plugin install ./clickhouse-antigravity
+```
+
+Try asking “What ordering key should I use for a ClickHouse events table filtered by tenant and time?”
+The plugin provides skills only. It does not configure database access or install an MCP server.
+
 ## What is this?
 
 Agent Skills are packaged instructions that extend AI coding agents (Claude Code, Cursor, Copilot, etc.) with domain-specific expertise. This repository provides skills for ClickHouse databases and chdb — covering schema design, query optimization, data ingestion patterns, and in-process analytics with Python.
@@ -171,10 +192,26 @@ Skills are **agent-agnostic**—the same skill works across all supported AI cod
 | [Goose](https://github.com/block/goose) | `.goose/skills/` |
 | [Roo Code](https://roo.ai) | `.roo/skills/` |
 | [OpenHands](https://github.com/All-Hands-AI/OpenHands) | `.openhands/skills/` |
+| [Google Antigravity](https://antigravity.google) | Installed as a plugin with `agy plugin install` (see [Installation](#google-antigravity)) |
 
 And 13 more including Amp, Kiro CLI, Trae, Zencoder, and others.
 
 The installer detects which agents you have by checking for their configuration directories. If an agent isn't listed, either install it first or create its config directory manually (e.g., `mkdir -p ~/.cursor`).
+
+## Building the Antigravity plugin
+
+From a clean checkout with Python 3.9+ and `agy` installed, run:
+
+```bash
+python3 scripts/package-antigravity.py
+agy plugin validate --strict dist/clickhouse-antigravity.zip
+```
+
+The ZIP includes the manifest, logo, license, notice, README and all non-ignored skill files.
+Validate the ZIP because the root `AGENTS.md` contains contributor guidance and triggers a
+warning when validating the checkout. CI checks skill discovery and attaches the validated
+ZIP to each published GitHub release. Update `version` in `plugin.json` before releasing a
+new plugin version.
 
 ## License
 

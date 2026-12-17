@@ -1,0 +1,29 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "clickhouse",
+  "displayName": "ClickHouse",
+  "version": "1.0.0",
+  "description": "Design ClickHouse schemas, optimize SQL, troubleshoot Node.js clients, analyze data with chDB, configure ClickHouse Cloud and ClickStack, and run and troubleshoot Postgres.",
+  "logo": "assets/clickhouse.svg",
+  "author": {"name": "ClickHouse Inc", "url": "https://clickhouse.com"},
+  "homepage": "https://clickhouse.com",
+  "repository": "https://github.com/ClickHouse/agent-skills",
+  "license": "Apache-2.0",
+  "keywords": [
+    "clickhouse",
+    "database",
+    "sql",
+    "schema-design",
+    "query-optimization",
+    "chdb",
+    "clickhouse-cloud",
+    "clickstack",
+    "opentelemetry",
+    "postgres"
+  ],
+  "suggestedPrompts": [
+    "What ordering key should I use for a ClickHouse events table filtered by tenant and time?",
+    "Set up a local ClickHouse server for development, then deploy it to ClickHouse Cloud.",
+    "Connect an OpenTelemetry collector to my Managed ClickStack service."
+  ]
+}
