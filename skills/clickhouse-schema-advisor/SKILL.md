@@ -1,6 +1,6 @@
 ---
 name: clickhouse-schema-advisor
-description: Use when a user wants to run ClickHouse Cloud Schema Advisor through the Cloud API — listing schema recommendations, generating a schema change plan, running impact analysis (source or ephemeral), promoting a full table rebuild, applying or rolling back finalization SQL, materializing indexes/projections, or cleaning up sandbox tables.
+description: Use when a user wants to run ClickHouse Cloud Schema Advisor through the Cloud API — listing schema recommendations, generating a schema change plan, running impact analysis (source or ephemeral), promoting a full table rebuild, applying or rolling back finalization SQL, materializing indexes/projections, or cleaning up sandbox tables. Before starting, verify prerequisites: Schema Advisor private preview access, organization AI features enabled, and a ClickHouse Cloud API key with view-schema-advisor / manage-schema-advisor permissions (plus create-service and manage-backups for ephemeral impact analysis).
 license: Apache-2.0
 metadata:
   author: ClickHouse Inc
@@ -26,9 +26,10 @@ Follow these rules on every run:
    - Before `apply`: show `sourceTable`, `mode` (`cutover` vs `in_place`), the exact `applySql`, and impact analysis `summaries` (if run).
    - Before `cleanup`: show `cleanupSql` and warn that for `cutover` (full table rebuild) plans, cleanup drops the sandbox tables and **permanently removes the ability to roll back**.
    - Before `dismiss` (on a plan or recommendation): confirm the user wants to abandon it (dismissing a plan also drops any sandbox tables it created).
-2. **Never call `approve` on `plan_waiting_for_approval` without showing `unresolvedIssues` to the user first.** Highlight any `critical` issues — they mean the review is not confident the change is safe.
-3. **Never auto-retry `apply` after `FINALIZATION_SQL_CHANGED`.** Re-fetch `GET .../finalization`, display the new `applySql`, and get fresh user confirmation.
-4. **Never ask the user to paste API keys into chat.** Expect `KEY_ID`, `KEY_SECRET`, `ORG_ID`, and `SERVICE_ID` to be exported in the shell environment (or loaded from a local `0600` env file).
+2. **Never call `approve` on `plan_waiting_for_approval` without showing `unresolvedIssues` to the user first.** Make it clear to the user that a `critical` issue means Schema Advisor's review agent thinks the change is **not safe** for this table.
+3. **Never ask the user to paste API keys into chat.** Expect `KEY_ID`, `KEY_SECRET`, `ORG_ID`, and `SERVICE_ID` to be exported in the shell environment (or loaded from a local `0600` env file).
+4. **Keep the user informed while long-running steps execute.** Poll plan generation, impact analysis, promotion, and materialization and report status updates to the user as they progress.
+5. **Respect ClickHouse Cloud OpenAPI rate limits.** Use sensible polling intervals (at least 5 seconds), avoid redundant calls, and if you receive `429`, wait for the number of seconds in the `Retry-After` header before retrying.
 
 ---
 
@@ -104,6 +105,8 @@ If you lose a `planId`, list the service's plans (newest first, paginated with `
 
 ### Step 1: Start a Plan
 
+Before starting, **ask the user** whether they already have a specific schema change in mind (prompt) or if they would like ClickHouse Schema Advisor to suggest recommendations for their service/table.
+
 **Option A — From a recommendation:**
 
 List active recommendations (`tableName` is optional; pages of up to 100 using `nextCursor` as `cursor`):
@@ -141,7 +144,7 @@ Both return `202` with `result.planId`. Save it as `PLAN_ID`.
 
 ### Step 2: Poll the Plan
 
-Poll only while `status` is `planning` (max 120 attempts, 5s apart). Stop immediately on `ready`, `plan_waiting_for_approval`, `plan_failed`, `cancelled`, `dismissed`, or any API/curl error (`NO_STATUS`):
+Poll while `status` is `planning` (max 120 attempts, 5s apart to respect OpenAPI rate limits) and give the user brief progress updates while it runs. Stop immediately on `ready`, `plan_waiting_for_approval`, `plan_failed`, `cancelled`, `dismissed`, or any API/curl error (`NO_STATUS`):
 
 ```bash
 for attempt in $(seq 1 120); do
@@ -170,7 +173,7 @@ Inspect `recommendedSchema` and `support`: if `support` reports `false` for benc
 
 ### Step 3: Approve or Dismiss (Only if `plan_waiting_for_approval`)
 
-Show `unresolvedIssues` (each has `severity`: `critical`, `warning`, or `info`) to the user and ask how to proceed.
+Show `unresolvedIssues` (each has `severity`: `critical`, `warning`, or `info`) to the user and ask how to proceed. Explicitly tell the user that `critical` means the review agent thinks the change is **not safe** for this table.
 
 ```bash
 # Approve (only after user confirmation):
@@ -188,12 +191,20 @@ curl -sS -X PATCH --user "$KEY_ID:$KEY_SECRET" \
 
 ---
 
-### Step 4: Impact Analysis (Optional, Recommended)
+### Step 4: Impact Analysis (Strongly Recommended)
 
-Replays frequent queries against a sample of the original vs. recommended schema:
+**Strongly recommend running impact analysis before deploying.** Although it is technically optional, it replays the service's most frequent queries against a sample of both the original and recommended schemas so the user can verify latency, rows/bytes read, and result equivalence before anything touches production.
 
-- `"target":"ephemeral"` — restores a temporary service from the latest backup (avoids production load; requires `create-service` + `manage-backups` permissions and an existing backup).
-- `"target":"source"` — runs on the target service directly (no extra permissions needed).
+Choose where the benchmark runs with `target`:
+
+- `"target":"ephemeral"` — restores a temporary service from the latest backup so production is not loaded.
+- `"target":"source"` — runs directly on the target service (no extra permissions or backups needed).
+
+**Limitations of `ephemeral` services** (explain these to the user if `ephemeral` fails or cannot be started, and offer `"target":"source"` as an alternative):
+- **Requires an existing backup:** The target service must have at least one completed backup to restore from.
+- **Requires elevated API key permissions:** Needs `control-plane:organization:create-service` on the organization and `control-plane:service:manage-backups` on the service (in addition to `manage-schema-advisor`). Organization Admin has all three; a Service Admin-only key cannot create services and will get a `403`.
+- **Longer startup time:** Provisioning and restoring the temporary service (`creating_ephemeral_service`) adds latency before query replay begins.
+- **Organization limits:** Can fail if the organization has reached its service quota or cannot provision a temporary service in the same region/tier.
 
 ```bash
 RESP=$(curl -sS -X POST --user "$KEY_ID:$KEY_SECRET" \
@@ -203,7 +214,7 @@ RESP=$(curl -sS -X POST --user "$KEY_ID:$KEY_SECRET" \
 BENCHMARK_ID=$(printf '%s' "$RESP" | jq -r '.result.benchmarkId // empty')
 ```
 
-Poll until `completed`, `failed`, or `cancelled` (stop on any error):
+Poll until `completed`, `failed`, or `cancelled` (stop on any error), and report status transitions (`creating_ephemeral_service`, `extracting_workload`, `materializing_data`, `tables_ready`, `running`) to the user so they know what is happening:
 
 ```bash
 for attempt in $(seq 1 120); do
@@ -254,7 +265,7 @@ curl -sS -X POST --user "$KEY_ID:$KEY_SECRET" \
   -d '{"candidate":"auto","verification":"rowCount"}'
 ```
 
-`202` means promotion started; `200` means a promotion is already running. Poll `GET $SA/plans/$PLAN_ID/promotion` until `status` is `completed` (check `verification.result == "matched"`), `failed`, or `cancelled`. Cancel via `PATCH $SA/plans/$PLAN_ID/promotion/status` with `{"command":"cancel"}`.
+`202` means promotion started; `200` means a promotion is already running. Poll `GET $SA/plans/$PLAN_ID/promotion` (at 5s+ intervals to respect rate limits) and share progress updates with the user until `status` is `completed` (check `verification.result == "matched"`), `failed`, or `cancelled`. Cancel via `PATCH $SA/plans/$PLAN_ID/promotion/status` with `{"command":"cancel"}`.
 
 ---
 
