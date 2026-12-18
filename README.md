@@ -145,6 +145,22 @@ Complements `clickhouse-best-practices` by answering *when*, *why*, and *how* �
 
 **For agents:** The skill activates when a user wants to connect an OpenTelemetry collector to a Managed ClickStack service, send telemetry (logs, traces, metrics) into ClickStack, or verify their observability data pipeline end-to-end.
 
+### ClickHouse Schema Advisor
+
+**Cloud API workflow** for driving [Schema Advisor](https://clickhouse.com/docs/cloud/features/ai-ml/schema-advisor-api.md) on ClickHouse Cloud — listing schema recommendations, generating and polling change plans, running optional `source` or `ephemeral` impact analysis, promoting full table rebuilds (`cutover`), applying or rolling back finalization SQL with explicit user confirmation, materializing new indexes/projections (`in_place`), and cleaning up sandbox tables.
+
+**Location:** [`skills/clickhouse-schema-advisor/`](./skills/clickhouse-schema-advisor/)
+
+**For agents:** The skill activates when a user wants to run Schema Advisor through the ClickHouse Cloud API, benchmark a schema change with impact analysis, or safely deploy and clean up a Schema Advisor plan.
+
+### ClickHouse Schema Advisor
+
+**Cloud API workflow** for driving [Schema Advisor](https://clickhouse.com/docs/cloud/features/ai-ml/schema-advisor-api.md) on ClickHouse Cloud — listing schema recommendations, generating and polling change plans, running optional `source` or `ephemeral` impact analysis, promoting full table rebuilds (`cutover`), applying or rolling back finalization SQL with explicit user confirmation, materializing new indexes/projections (`in_place`), and cleaning up sandbox tables.
+
+**Location:** [`skills/clickhouse-schema-advisor/`](./skills/clickhouse-schema-advisor/)
+
+**For agents:** The skill activates when a user wants to run Schema Advisor through the ClickHouse Cloud API, benchmark a schema change with impact analysis, or safely deploy and clean up a Schema Advisor plan.
+
 ## Quick Start
 
 After installation, your AI agent will reference these skills when:
@@ -162,6 +178,8 @@ After installation, your AI agent will reference these skills when:
 - Setting up a local ClickHouse development environment or deploying to ClickHouse Cloud with `clickhousectl`
 - Setting up a local Postgres or a managed ClickHouse Cloud Postgres service with `clickhousectl`
 - Wiring an OpenTelemetry collector into Managed ClickStack
+- Running ClickHouse Cloud Schema Advisor through the Cloud API (plan, impact analysis, promote, apply, cleanup)
+- Running ClickHouse Cloud Schema Advisor through the Cloud API (plan, impact analysis, promote, apply, cleanup)
 
 Example prompts:
 > "Create a table for storing user events with fields for user_id, event_type, properties (JSON), and timestamp"
