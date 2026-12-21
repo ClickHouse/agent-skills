@@ -1,6 +1,6 @@
 ---
 name: clickhouse-schema-advisor
-description: Use when a user wants to run ClickHouse Cloud Schema Advisor through the Cloud API — listing schema recommendations, generating a schema change plan, running impact analysis (source or ephemeral), promoting a full table rebuild, applying or rolling back finalization SQL, materializing indexes/projections, or cleaning up sandbox tables. Before starting, verify prerequisites: Schema Advisor private preview access, organization AI features enabled, and a ClickHouse Cloud API key with view-schema-advisor / manage-schema-advisor permissions (plus create-service and manage-backups for ephemeral impact analysis).
+description: "Use when a user wants to run ClickHouse Cloud Schema Advisor through the Cloud API — listing schema recommendations, generating a schema change plan, running impact analysis (source or ephemeral), promoting a full table rebuild, applying or rolling back finalization SQL, materializing indexes/projections, or cleaning up sandbox tables. Before starting, verify prerequisites: Schema Advisor private preview access, organization AI features enabled, and a ClickHouse Cloud API key with view-schema-advisor / manage-schema-advisor permissions (plus create-service and manage-backups for ephemeral impact analysis)."
 license: Apache-2.0
 metadata:
   author: ClickHouse Inc
@@ -14,7 +14,7 @@ Drive ClickHouse Cloud Schema Advisor end-to-end through the Cloud API: inspect 
 Schema Advisor is in **private preview** and these endpoints are in beta. The workflow never advances on its own — nothing touches the production table until `apply` is explicitly called.
 
 Full published guide (agent-friendly Markdown):
-`https://clickhouse.com/docs/cloud/features/ai-ml/schema-advisor-api.md`
+`https://clickhouse.com/docs/products/cloud/features/ai-ml/schema-advisor-api.md`
 
 ---
 
@@ -50,13 +50,30 @@ Before making calls, verify the user has:
 
 - **IP allow list**: if the key has an IP allow list, the caller's IP must be on it (`403` otherwise).
 
-All requests use **HTTP Basic auth** (`--user "$KEY_ID:$KEY_SECRET"`) against:
+All requests use **HTTP Basic auth** with the exported `KEY_ID` and `KEY_SECRET` against:
 
 ```bash
-SA="https://api.clickhouse.cloud/v1/organizations/$ORG_ID/services/$SERVICE_ID/schemaAdvisor"
+export SA="https://api.clickhouse.cloud/v1/organizations/$ORG_ID/services/$SERVICE_ID/schemaAdvisor"
+# Resolve SA_CLIENT to this installed skill’s scripts/sa_http.py.
+sa_request() { python3 "$SA_CLIENT" request "$@"; }
+# Create one directory per operation; retain its exact path across tool calls.
+SA_STATE_DIR=$(mktemp -d)
 ```
 
 Responses wrap data in `{"result": ...}` (or `{"error": ..., "issues": [...]}` on failure). Keep `requestId` from any failing response for support.
+
+### Response handling and operation identity
+
+Use [scripts/sa_http.py](scripts/sa_http.py) for shell requests. Set `SA_CLIENT` to that file's actual installed path. It requires Python 3; the examples also use `jq`. When an API tool or test adapter replaces this transport, apply the same rules to its structured status, headers, and body.
+
+- **IDs are opaque values, not names to reconstruct.** After successful creation, save the response and extract the exact `result.planId` or `result.benchmarkId` programmatically. Never derive a benchmark ID from a plan ID, table name, scenario name, or a previous run. Before each request, use the captured value rather than retyping it from memory.
+- Keep each plan/benchmark response with its organization, service, and parent-plan scope. The helper's `id` command rejects responses from another service/operation and missing, empty, or `null` IDs. If state is lost, recover through the list endpoint and identify the intended resource; do not guess or start a duplicate operation.
+- A successful process exit is not proof of HTTP success. Check HTTP status first, then require a valid result envelope, then inspect the async operation's status. Never extract IDs or SQL from an error response. Every example must stop on a nonzero helper exit.
+- Report errors with HTTP status, `code`, `error`, `issues`, and `requestId` when available. For a failed benchmark start, explicitly state that no benchmark ID was obtained and stop; do not enter a poll loop with an empty ID or silently switch to the source service.
+- The helper retries only **GET** requests, at most three attempts within a 120-second budget. It honors `Retry-After` (seconds or HTTP date) for 429/503 and stops if the required wait exceeds the budget. Other read errors stop immediately, except transient transport/502/504 errors. Keep operation-level polling deadlines separate from this request-level budget.
+- Never automatically retry a POST/PATCH after a transport error, timeout, malformed success response, or 5xx. The write may have committed. Inspect the current resource/list before deciding what to do. In particular, repeating cutover `apply` can undo a successful deployment. A rejected 429 write must also be reported with `Retry-After`; wait and establish that retrying the unchanged operation is appropriate before resubmitting.
+- On a 404, compare the requested path against the saved response and service scope. Correct a transcription error from the saved value; do not fabricate another ID.
+
 
 ---
 
@@ -113,16 +130,18 @@ Before starting, **ask the user** whether they already have a specific schema ch
 List active recommendations (`tableName` is optional; pages of up to 100 using `nextCursor` as `cursor`):
 
 ```bash
-curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/recommendations"
+sa_request GET /recommendations || exit 1
 # Narrow to one exact table name:
-curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/recommendations?tableName=sales_analysis"
+sa_request GET '/recommendations?tableName=sales_analysis' || exit 1
 ```
 
 Generate a plan from a chosen `RECOMMENDATION_ID`:
 
 ```bash
-curl -sS -X POST --user "$KEY_ID:$KEY_SECRET" \
-  "$SA/recommendations/$RECOMMENDATION_ID/plans"
+sa_request POST "/recommendations/$RECOMMENDATION_ID/plans" \
+  --save "$SA_STATE_DIR/plan.json" || exit 1
+PLAN_ID=$(python3 "$SA_CLIENT" id "$SA_STATE_DIR/plan.json" planId \
+  --from-path "/recommendations/$RECOMMENDATION_ID/plans") || exit 1
 ```
 
 To dismiss an unwanted recommendation (only after user confirmation):
@@ -133,23 +152,25 @@ To dismiss an unwanted recommendation (only after user confirmation):
 `prompt` and `table` are required; `database` defaults to `default`:
 
 ```bash
-curl -sS -X POST --user "$KEY_ID:$KEY_SECRET" \
-  -H "Content-Type: application/json" \
-  "$SA/plans" \
-  -d '{"database":"default","table":"sales_analysis","prompt":"Change the primary key to match the filters we run most often"}'
+sa_request POST /plans \
+  --data '{"database":"default","table":"sales_analysis","prompt":"Change the primary key to match the filters we run most often"}' \
+  --save "$SA_STATE_DIR/plan.json" || exit 1
+PLAN_ID=$(python3 "$SA_CLIENT" id "$SA_STATE_DIR/plan.json" planId \
+  --from-path /plans) || exit 1
 ```
 
-Both return `202` with `result.planId`. Save it as `PLAN_ID`.
+Both return `202` with `result.planId`. The examples persist that response and extract `PLAN_ID`; stop if either step fails. Reuse the captured ID, not an inferred identifier.
 
 ---
 
 ### Step 2: Poll the Plan
 
-Poll while `status` is `planning` (max 120 attempts, 5s apart to respect OpenAPI rate limits) and give the user brief progress updates while it runs. Stop immediately on `ready`, `plan_waiting_for_approval`, `plan_failed`, `cancelled`, `dismissed`, or any API/curl error (`NO_STATUS`):
+Poll while `status` is `planning` (10-minute wall-clock deadline, at least 5s apart) and give the user brief progress updates while it runs. Stop immediately on `ready`, `plan_waiting_for_approval`, `plan_failed`, `cancelled`, `dismissed`, or any HTTP/transport error or missing status:
 
 ```bash
-for attempt in $(seq 1 120); do
-  BODY=$(curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/plans/$PLAN_ID") || { echo "curl failed"; break; }
+DEADLINE=$(( $(date +%s) + 600 ))
+while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+  BODY=$(sa_request GET "/plans/$PLAN_ID") || exit 1
   STATUS=$(printf '%s' "$BODY" | jq -r '.result.status // empty')
   echo "${STATUS:-NO_STATUS}"
   case "$STATUS" in
@@ -168,6 +189,8 @@ for attempt in $(seq 1 120); do
 done
 ```
 
+If the deadline expires, report `PLAN_ID`, the last status and that generation is still pending; ask whether to resume polling. A timeout is not readiness.
+
 Inspect `recommendedSchema` and `support`: if `support` reports `false` for benchmarking or deploying, surface `reasons` to the user before continuing.
 
 ---
@@ -177,17 +200,10 @@ Inspect `recommendedSchema` and `support`: if `support` reports `false` for benc
 Show `unresolvedIssues` (each has `severity`: `critical`, `warning`, or `info`) to the user and ask how to proceed. Explicitly tell the user that `critical` means the review agent thinks the change is **not safe** for this table.
 
 ```bash
-# Approve (only after user confirmation):
-curl -sS -X PATCH --user "$KEY_ID:$KEY_SECRET" \
-  -H "Content-Type: application/json" \
-  "$SA/plans/$PLAN_ID/status" \
-  -d '{"command":"approve"}'
-
-# Dismiss (only after user confirmation — removes plan and drops sandbox tables):
-curl -sS -X PATCH --user "$KEY_ID:$KEY_SECRET" \
-  -H "Content-Type: application/json" \
-  "$SA/plans/$PLAN_ID/status" \
-  -d '{"command":"dismiss"}'
+# Choose ONE action, only after the corresponding user confirmation.
+sa_request PATCH "/plans/$PLAN_ID/status" --data '{"command":"approve"}' || exit 1
+# Dismiss instead only if the user explicitly chooses to abandon the plan:
+# sa_request PATCH "/plans/$PLAN_ID/status" --data '{"command":"dismiss"}' || exit 1
 ```
 
 ---
@@ -208,11 +224,11 @@ Choose where the benchmark runs with `target`:
 - **Organization limits:** Can fail if the organization has reached its service quota or cannot provision a temporary service in the same region/tier.
 
 ```bash
-RESP=$(curl -sS -X POST --user "$KEY_ID:$KEY_SECRET" \
-  -H "Content-Type: application/json" \
-  "$SA/plans/$PLAN_ID/benchmarks" \
-  -d '{"target":"ephemeral"}')
-BENCHMARK_ID=$(printf '%s' "$RESP" | jq -r '.result.benchmarkId // empty')
+sa_request POST "/plans/$PLAN_ID/benchmarks" \
+  --data '{"target":"ephemeral"}' --save "$SA_STATE_DIR/benchmark.json" || exit 1
+BENCHMARK_ID=$(python3 "$SA_CLIENT" id "$SA_STATE_DIR/benchmark.json" benchmarkId \
+  --from-path "/plans/$PLAN_ID/benchmarks") || exit 1
+# Reuse this exact returned value for every benchmark GET/PATCH.
 ```
 
 Poll until `completed`, `failed`, or `cancelled` (stop on any error), and report status transitions (`creating_ephemeral_service`, `extracting_workload`, `materializing_data`, `tables_ready`, `running`) to the user so they know what is happening.
@@ -224,8 +240,8 @@ Use a wall-clock deadline rather than a fixed attempt count: `ephemeral` runs pr
 # `source` runs almost always finish in a fraction of this but share the cap.
 DEADLINE=$(( $(date +%s) + 7200 ))
 while [ "$(date +%s)" -lt "$DEADLINE" ]; do
-  [ -n "$BENCHMARK_ID" ] || break
-  BODY=$(curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/plans/$PLAN_ID/benchmarks/$BENCHMARK_ID") || { echo "curl failed"; break; }
+  [ -n "$BENCHMARK_ID" ] || { echo "Missing captured benchmark ID; stop and recover the response" >&2; exit 1; }
+  BODY=$(sa_request GET "/plans/$PLAN_ID/benchmarks/$BENCHMARK_ID") || exit 1
   STATUS=$(printf '%s' "$BODY" | jq -r '.result.status // empty')
   echo "${STATUS:-NO_STATUS}"
   case "$STATUS" in
@@ -259,8 +275,8 @@ done
 Fetch finalization first:
 
 ```bash
-curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/plans/$PLAN_ID/finalization" \
-  | jq '.result | {mode, status, availability, sourceTable, applySql}'
+FINAL=$(sa_request GET "/plans/$PLAN_ID/finalization") || exit 1
+printf '%s\n' "$FINAL" | jq '.result | {mode, status, availability, sourceTable, applySql}'
 ```
 
 - **`mode == "cutover"` (full table rebuild):** Run promotion before `apply`. Promotion copies data into a new table without changing the live table.
@@ -269,10 +285,8 @@ curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/plans/$PLAN_ID/finalization" \
 - **`mode == "in_place"` (`ALTER TABLE`):** Skip promotion (`POST .../promotion` fails with `PROMOTION_NOT_APPLICABLE`).
 
 ```bash
-curl -sS -X POST --user "$KEY_ID:$KEY_SECRET" \
-  -H "Content-Type: application/json" \
-  "$SA/plans/$PLAN_ID/promotion" \
-  -d '{"candidate":"auto","verification":"rowCount"}'
+sa_request POST "/plans/$PLAN_ID/promotion" \
+  --data '{"candidate":"auto","verification":"rowCount"}' || exit 1
 ```
 
 `202` means promotion started; `200` means a promotion is already running. Poll `GET $SA/plans/$PLAN_ID/promotion` and share progress updates with the user until `status` is `completed` (check `verification.result == "matched"`), `failed`, or `cancelled`. Promotion copies the full source table into the sandbox, so on large tables this can take hours — use a generous wall-clock deadline and never poll faster than every 5 seconds:
@@ -281,7 +295,7 @@ curl -sS -X POST --user "$KEY_ID:$KEY_SECRET" \
 # 4 hour deadline — safe cap for a full-table copy of a large source table.
 DEADLINE=$(( $(date +%s) + 14400 ))
 while [ "$(date +%s)" -lt "$DEADLINE" ]; do
-  BODY=$(curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/plans/$PLAN_ID/promotion") || { echo "curl failed"; break; }
+  BODY=$(sa_request GET "/plans/$PLAN_ID/promotion") || exit 1
   STATUS=$(printf '%s' "$BODY" | jq -r '.result.status // empty')
   echo "${STATUS:-NO_STATUS}"
   case "$STATUS" in
@@ -312,16 +326,21 @@ If the deadline is reached before a terminal status, report the last observed `s
 4. Send the exact `applySql` back as `expectedSql`:
 
 ```bash
-FINAL=$(curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/plans/$PLAN_ID/finalization")
-APPLY_SQL=$(printf '%s' "$FINAL" | jq -r '.result.applySql')
-
-curl -sS -X PATCH --user "$KEY_ID:$KEY_SECRET" \
-  -H "Content-Type: application/json" \
-  "$SA/plans/$PLAN_ID/finalization/status" \
-  -d "$(jq -n --arg sql "$APPLY_SQL" '{command:"apply", expectedSql:$sql}')"
+# Phase A: read and show the change, then stop for user confirmation.
+sa_request GET "/plans/$PLAN_ID/finalization" --save "$SA_STATE_DIR/finalization.json" || exit 1
+jq -e '.body.result.availability.apply.allowed == true' "$SA_STATE_DIR/finalization.json" >/dev/null || exit 1
+jq '.body.result | {sourceTable, mode, applySql}' "$SA_STATE_DIR/finalization.json"
 ```
 
-- If this returns `409` with `code: "FINALIZATION_SQL_CHANGED"`, re-fetch `GET .../finalization`, show the updated `applySql`, and get fresh user confirmation before retrying.
+After the user approves that exact SQL, execute separately using the same snapshot. Do not re-fetch and silently substitute different SQL between approval and submission:
+
+```bash
+PAYLOAD=$(jq -e '.body.result.applySql | select(type == "string" and length > 0) | {command:"apply",expectedSql:.}' "$SA_STATE_DIR/finalization.json") || exit 1
+sa_request PATCH "/plans/$PLAN_ID/finalization/status" --data "$PAYLOAD" || exit 1
+```
+
+- A transport error or 5xx leaves the outcome uncertain: read finalization before considering a retry. Never repeat `apply` merely because its response was lost.
+- If this returns `409` with `code: "FINALIZATION_SQL_CHANGED"`, re-fetch `GET .../finalization`, show the updated `applySql`, and get fresh user confirmation before retrying. Do not claim an earlier benchmark validates revised SQL unless the plan/benchmark association proves it.
 - **Rollback (`cutover` only, before cleanup):** Re-fetch `GET .../finalization` (the `applySql` changes after the first swap), confirm with the user, and call `apply` again with the new `expectedSql`.
 
 ---
@@ -331,13 +350,16 @@ curl -sS -X PATCH --user "$KEY_ID:$KEY_SECRET" \
 For `in_place` plans that add an index or projection, `apply` only covers newly inserted rows. Materialize existing rows by fetching `materializeSql`, confirming with the user, and calling `materialize`:
 
 ```bash
-FINAL=$(curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/plans/$PLAN_ID/finalization")
-MATERIALIZE_SQL=$(printf '%s' "$FINAL" | jq -r '.result.materializeSql')
+# Fetch, show materializeSql, and obtain confirmation BEFORE submitting.
+sa_request GET "/plans/$PLAN_ID/finalization" --save "$SA_STATE_DIR/materialization.json" || exit 1
+jq '.body.result | {sourceTable, mode, materializeSql}' "$SA_STATE_DIR/materialization.json"
+```
 
-curl -sS -X PATCH --user "$KEY_ID:$KEY_SECRET" \
-  -H "Content-Type: application/json" \
-  "$SA/plans/$PLAN_ID/finalization/status" \
-  -d "$(jq -n --arg sql "$MATERIALIZE_SQL" '{command:"materialize", expectedSql:$sql}')"
+After approval of the displayed materialization SQL:
+
+```bash
+PAYLOAD=$(jq -e '.body.result.materializeSql | select(type == "string" and length > 0) | {command:"materialize",expectedSql:.}' "$SA_STATE_DIR/materialization.json") || exit 1
+sa_request PATCH "/plans/$PLAN_ID/finalization/status" --data "$PAYLOAD" || exit 1
 ```
 
 Poll `GET $SA/plans/$PLAN_ID/finalization` checking `.result.materialization.status` while `not_started` or `running`, stopping on `complete`, `failed` (check `materialization.error`), or API error. Materializing an index or projection rewrites every part of the live table, so on large tables this can take hours — use a generous wall-clock deadline and never poll faster than every 5 seconds:
@@ -346,7 +368,7 @@ Poll `GET $SA/plans/$PLAN_ID/finalization` checking `.result.materialization.sta
 # 4 hour deadline — safe cap for materializing over a large live table.
 DEADLINE=$(( $(date +%s) + 14400 ))
 while [ "$(date +%s)" -lt "$DEADLINE" ]; do
-  BODY=$(curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/plans/$PLAN_ID/finalization") || { echo "curl failed"; break; }
+  BODY=$(sa_request GET "/plans/$PLAN_ID/finalization") || exit 1
   STATUS=$(printf '%s' "$BODY" | jq -r '.result.materialization.status // empty')
   echo "${STATUS:-NO_STATUS}"
   case "$STATUS" in
@@ -378,13 +400,17 @@ Wait until the new schema has been verified under real traffic. For `cutover` pl
 3. Send `cleanup`:
 
 ```bash
-FINAL=$(curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/plans/$PLAN_ID/finalization")
-CLEANUP_SQL=$(printf '%s' "$FINAL" | jq -r '.result.cleanupSql')
+# Fetch and show cleanupSql and its rollback implications; pause for consent.
+sa_request GET "/plans/$PLAN_ID/finalization" --save "$SA_STATE_DIR/cleanup.json" || exit 1
+jq -e '.body.result.availability.cleanup.allowed == true' "$SA_STATE_DIR/cleanup.json" >/dev/null || exit 1
+jq '.body.result | {sourceTable, cleanupSql}' "$SA_STATE_DIR/cleanup.json"
+```
 
-curl -sS -X PATCH --user "$KEY_ID:$KEY_SECRET" \
-  -H "Content-Type: application/json" \
-  "$SA/plans/$PLAN_ID/finalization/status" \
-  -d "$(jq -n --arg sql "$CLEANUP_SQL" '{command:"cleanup", expectedSql:$sql}')"
+Only after the user approves that exact cleanup SQL:
+
+```bash
+PAYLOAD=$(jq -e '.body.result.cleanupSql | select(type == "string" and length > 0) | {command:"cleanup",expectedSql:.}' "$SA_STATE_DIR/cleanup.json") || exit 1
+sa_request PATCH "/plans/$PLAN_ID/finalization/status" --data "$PAYLOAD" || exit 1
 ```
 
 After cleanup, finalization status is `cleaned_up` and plan status is `complete`.

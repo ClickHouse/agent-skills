@@ -1,0 +1,25 @@
+name: Schema Advisor tests
+
+on:
+  pull_request:
+    paths:
+      - 'skills/clickhouse-schema-advisor/**'
+      - '.github/workflows/schema-advisor-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'skills/clickhouse-schema-advisor/**'
+      - '.github/workflows/schema-advisor-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+        with:
+          persist-credentials: false
+      - name: Test local HTTP handling and SQL approval examples
+        run: python3 -m unittest discover -s skills/clickhouse-schema-advisor/tests -v
