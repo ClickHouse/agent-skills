@@ -29,7 +29,8 @@ Follow these rules on every run:
 2. **Never call `approve` on `plan_waiting_for_approval` without showing `unresolvedIssues` to the user first.** Make it clear to the user that a `critical` issue means Schema Advisor's review agent thinks the change is **not safe** for this table.
 3. **Never ask the user to paste API keys into chat.** Expect `KEY_ID`, `KEY_SECRET`, `ORG_ID`, and `SERVICE_ID` to be exported in the shell environment (or loaded from a local `0600` env file).
 4. **Keep the user informed while long-running steps execute.** Poll plan generation, impact analysis, promotion, and materialization and report status updates to the user as they progress.
-5. **Respect ClickHouse Cloud OpenAPI rate limits.** Use sensible polling intervals (at least 5 seconds), avoid redundant calls, and if you receive `429`, wait for the number of seconds in the `Retry-After` header before retrying.
+5. **Respect ClickHouse Cloud OpenAPI rate limits.** Never poll faster than every 5 seconds; use a longer interval (15–30 seconds) for slow provisioning or bulk-copy states (`creating_ephemeral_service`, `materializing_data`, promotion, materialization) so a long run stays well under the limits. Avoid redundant calls, and if you receive `429`, wait for the number of seconds in the `Retry-After` header before retrying.
+6. **Bound every poll loop with a wall-clock deadline and never silently give up.** Ephemeral impact analysis, promotion, and materialization can each take hours on large tables — the per-operation deadlines below are safe upper bounds, not expected durations. If a deadline passes before a terminal status, report the last observed `status` to the user and let them decide whether to keep polling or cancel the operation.
 
 ---
 
@@ -214,17 +215,26 @@ RESP=$(curl -sS -X POST --user "$KEY_ID:$KEY_SECRET" \
 BENCHMARK_ID=$(printf '%s' "$RESP" | jq -r '.result.benchmarkId // empty')
 ```
 
-Poll until `completed`, `failed`, or `cancelled` (stop on any error), and report status transitions (`creating_ephemeral_service`, `extracting_workload`, `materializing_data`, `tables_ready`, `running`) to the user so they know what is happening:
+Poll until `completed`, `failed`, or `cancelled` (stop on any error), and report status transitions (`creating_ephemeral_service`, `extracting_workload`, `materializing_data`, `tables_ready`, `running`) to the user so they know what is happening.
+
+Use a wall-clock deadline rather than a fixed attempt count: `ephemeral` runs provision and restore a temporary service (`creating_ephemeral_service`) and then materialize the sample data (`materializing_data`) before query replay begins, and either of those can take tens of minutes on their own — far longer than the active `running` phase. Keep every `sleep` at or above the 5-second minimum and use a longer interval during the slow provisioning/restore states so the poll loop stays comfortably under rate limits over long runs:
 
 ```bash
-for attempt in $(seq 1 120); do
+# 2 hour deadline — safe cap for ephemeral provisioning + restore + replay.
+# `source` runs almost always finish in a fraction of this but share the cap.
+DEADLINE=$(( $(date +%s) + 7200 ))
+while [ "$(date +%s)" -lt "$DEADLINE" ]; do
   [ -n "$BENCHMARK_ID" ] || break
   BODY=$(curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/plans/$PLAN_ID/benchmarks/$BENCHMARK_ID") || { echo "curl failed"; break; }
   STATUS=$(printf '%s' "$BODY" | jq -r '.result.status // empty')
   echo "${STATUS:-NO_STATUS}"
   case "$STATUS" in
-    queued|creating_ephemeral_service|extracting_workload|materializing_data|tables_ready|running)
-      sleep 5
+    creating_ephemeral_service|materializing_data)
+      # Long provisioning / bulk-restore states — poll less often.
+      sleep 30
+      ;;
+    queued|extracting_workload|tables_ready|running)
+      sleep 10
       ;;
     completed|failed|cancelled)
       break
@@ -237,9 +247,9 @@ for attempt in $(seq 1 120); do
 done
 ```
 
+- If the deadline is reached before a terminal status, tell the user the last observed `status` and offer to either keep polling or cancel the benchmark (`PATCH $SA/plans/$PLAN_ID/benchmarks/$BENCHMARK_ID/status` with `{"command":"cancel"}`) — never silently abandon a running benchmark.
 - When `completed`, present `summaries` (latency, rows read, bytes read, result equivalence) to the user.
 - To list past runs for a plan: `GET $SA/plans/$PLAN_ID/benchmarks` (paginated with `cursor`/`limit`).
-- To cancel a running benchmark: `PATCH $SA/plans/$PLAN_ID/benchmarks/$BENCHMARK_ID/status` with `{"command":"cancel"}`.
 - You can start a new run after `failed` or `cancelled`, but not after `completed`.
 
 ---
@@ -265,7 +275,32 @@ curl -sS -X POST --user "$KEY_ID:$KEY_SECRET" \
   -d '{"candidate":"auto","verification":"rowCount"}'
 ```
 
-`202` means promotion started; `200` means a promotion is already running. Poll `GET $SA/plans/$PLAN_ID/promotion` (at 5s+ intervals to respect rate limits) and share progress updates with the user until `status` is `completed` (check `verification.result == "matched"`), `failed`, or `cancelled`. Cancel via `PATCH $SA/plans/$PLAN_ID/promotion/status` with `{"command":"cancel"}`.
+`202` means promotion started; `200` means a promotion is already running. Poll `GET $SA/plans/$PLAN_ID/promotion` and share progress updates with the user until `status` is `completed` (check `verification.result == "matched"`), `failed`, or `cancelled`. Promotion copies the full source table into the sandbox, so on large tables this can take hours — use a generous wall-clock deadline and never poll faster than every 5 seconds:
+
+```bash
+# 4 hour deadline — safe cap for a full-table copy of a large source table.
+DEADLINE=$(( $(date +%s) + 14400 ))
+while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+  BODY=$(curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/plans/$PLAN_ID/promotion") || { echo "curl failed"; break; }
+  STATUS=$(printf '%s' "$BODY" | jq -r '.result.status // empty')
+  echo "${STATUS:-NO_STATUS}"
+  case "$STATUS" in
+    queued|running|verifying)
+      sleep 15
+      ;;
+    completed|failed|cancelled)
+      printf '%s\n' "$BODY" | jq '.result | {status, verification, errorMessage, errorCode}'
+      break
+      ;;
+    *)
+      printf '%s\n' "$BODY"
+      break
+      ;;
+  esac
+done
+```
+
+If the deadline is reached before a terminal status, report the last observed `status` and offer to keep polling or cancel the promotion via `PATCH $SA/plans/$PLAN_ID/promotion/status` with `{"command":"cancel"}`.
 
 ---
 
@@ -305,7 +340,32 @@ curl -sS -X PATCH --user "$KEY_ID:$KEY_SECRET" \
   -d "$(jq -n --arg sql "$MATERIALIZE_SQL" '{command:"materialize", expectedSql:$sql}')"
 ```
 
-Poll `GET $SA/plans/$PLAN_ID/finalization` checking `.result.materialization.status` while `not_started` or `running`, stopping on `complete`, `failed` (check `materialization.error`), or API error.
+Poll `GET $SA/plans/$PLAN_ID/finalization` checking `.result.materialization.status` while `not_started` or `running`, stopping on `complete`, `failed` (check `materialization.error`), or API error. Materializing an index or projection rewrites every part of the live table, so on large tables this can take hours — use a generous wall-clock deadline and never poll faster than every 5 seconds:
+
+```bash
+# 4 hour deadline — safe cap for materializing over a large live table.
+DEADLINE=$(( $(date +%s) + 14400 ))
+while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+  BODY=$(curl -sS --user "$KEY_ID:$KEY_SECRET" "$SA/plans/$PLAN_ID/finalization") || { echo "curl failed"; break; }
+  STATUS=$(printf '%s' "$BODY" | jq -r '.result.materialization.status // empty')
+  echo "${STATUS:-NO_STATUS}"
+  case "$STATUS" in
+    not_started|running)
+      sleep 15
+      ;;
+    complete|failed)
+      printf '%s\n' "$BODY" | jq '.result.materialization'
+      break
+      ;;
+    *)
+      printf '%s\n' "$BODY"
+      break
+      ;;
+  esac
+done
+```
+
+If the deadline is reached before a terminal status, report the last observed `materialization.status` to the user and offer to keep polling before deciding whether to proceed.
 
 ---
 
