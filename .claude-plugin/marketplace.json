@@ -170,6 +170,26 @@
         "collector"
       ],
       "category": "database"
+    },
+    {
+      "name": "clickhouse-schema-advisor",
+      "source": "./skills/clickhouse-schema-advisor/",
+      "description": "Cloud API workflow for ClickHouse Cloud Schema Advisor — listing recommendations, generating and polling plans, running source or ephemeral impact analysis, promoting full table rebuilds, applying or rolling back finalization SQL with user confirmation, materializing indexes/projections, and cleaning up sandbox tables",
+      "version": "0.1.0",
+      "author": {
+        "name": "ClickHouse Inc"
+      },
+      "homepage": "https://clickhouse.ai",
+      "repository": "https://github.com/ClickHouse/agent-skills",
+      "license": "Apache-2.0",
+      "keywords": [
+        "clickhouse",
+        "clickhouse-cloud",
+        "schema-advisor",
+        "schema-design",
+        "openapi"
+      ],
+      "category": "database"
     }
   ]
 }
