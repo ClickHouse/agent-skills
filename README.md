@@ -147,7 +147,7 @@ Complements `clickhouse-best-practices` by answering *when*, *why*, and *how* �
 
 ### ClickHouse Schema Advisor
 
-**Cloud API workflow** for driving [Schema Advisor](https://clickhouse.com/docs/cloud/features/ai-ml/schema-advisor-api.md) on ClickHouse Cloud — listing schema recommendations, generating and polling change plans, running optional `source` or `ephemeral` impact analysis, promoting full table rebuilds (`cutover`), applying or rolling back finalization SQL with explicit user confirmation, materializing new indexes/projections (`in_place`), and cleaning up sandbox tables.
+**Cloud API workflow** for driving [Schema Advisor](https://clickhouse.com/docs/products/cloud/features/ai-ml/schema-advisor-api.md) on ClickHouse Cloud — listing schema recommendations, generating and polling change plans, running optional `source` or `ephemeral` impact analysis, promoting full table rebuilds (`cutover`), applying or rolling back finalization SQL with explicit user confirmation, materializing new indexes/projections (`in_place`), and cleaning up sandbox tables.
 
 **Location:** [`skills/clickhouse-schema-advisor/`](./skills/clickhouse-schema-advisor/)
 
@@ -155,7 +155,7 @@ Complements `clickhouse-best-practices` by answering *when*, *why*, and *how* �
 
 ### ClickHouse Schema Advisor
 
-**Cloud API workflow** for driving [Schema Advisor](https://clickhouse.com/docs/cloud/features/ai-ml/schema-advisor-api.md) on ClickHouse Cloud — listing schema recommendations, generating and polling change plans, running optional `source` or `ephemeral` impact analysis, promoting full table rebuilds (`cutover`), applying or rolling back finalization SQL with explicit user confirmation, materializing new indexes/projections (`in_place`), and cleaning up sandbox tables.
+**Cloud API workflow** for driving [Schema Advisor](https://clickhouse.com/docs/products/cloud/features/ai-ml/schema-advisor-api.md) on ClickHouse Cloud — listing schema recommendations, generating and polling change plans, running optional `source` or `ephemeral` impact analysis, promoting full table rebuilds (`cutover`), applying or rolling back finalization SQL with explicit user confirmation, materializing new indexes/projections (`in_place`), and cleaning up sandbox tables.
 
 **Location:** [`skills/clickhouse-schema-advisor/`](./skills/clickhouse-schema-advisor/)
 

@@ -4,7 +4,7 @@
   "date": "December 2026",
   "abstract": "Step-by-step Cloud API workflow for ClickHouse Cloud Schema Advisor — listing recommendations, generating and polling schema change plans, running source or ephemeral impact analysis, promoting full table rebuilds, applying or rolling back finalization SQL with safety confirmations, materializing indexes/projections, and cleaning up sandbox tables.",
   "references": [
-    "https://clickhouse.com/docs/cloud/features/ai-ml/schema-advisor-api.md",
+    "https://clickhouse.com/docs/products/cloud/features/ai-ml/schema-advisor-api.md",
     "https://clickhouse.com/docs/products/cloud/features/ai-ml/schema-advisor",
     "https://clickhouse.com/docs/cloud/manage/openapi"
   ]
